@@ -106,6 +106,16 @@ Break the ticket into the smallest atomic units that can be worked on independen
 **Atomicity**: One sub-ticket = one focused change to one area. A sub-agent should be able to
 complete it in a single session without needing to know what other sub-agents are doing.
 
+**Sizing — split finer instead of stacking agents**: One sub-ticket is always implemented by
+exactly one sub-agent. So scale by splitting, not by adding agents. Split a sub-ticket further when
+any of these is true:
+- It would produce or grow a file past the 300-LOC limit → split along the natural module/file seam.
+- It introduces more than one component → one component per sub-ticket (mirrors the one-component-per-file rule).
+- It spans more than one area (e.g. a service AND a screen AND a hook) → one sub-ticket per area.
+- Its acceptance criteria cover unrelated concerns → one sub-ticket per concern.
+Prefer more small, parallel-safe sub-tickets over a few large ones — but do not split below a
+meaningful unit of work (no sub-ticket for a one-line change). Split where the seams already are.
+
 **Non-conflict**: Sub-tickets that run in parallel MUST NOT touch the same files. If two tasks
 need the same file, make one depend on the other (sequential), or restructure them.
 
@@ -186,6 +196,22 @@ If the user wants to adjust the breakdown, revise the files and re-confirm.
 Spawn a sub-agent for each sub-ticket. Parallel-safe sub-tickets launch together; wait for each
 dependency group before spawning the next group.
 
+### Rules for implementation
+
+Every implementation sub-agent MUST follow these. They are non-negotiable and go into each
+sub-agent prompt:
+
+1. **No file bigger than 300 lines of code.** Split into smaller modules before crossing it.
+2. **No component duplication.** Reuse an existing component before writing a new one.
+3. **One component per file.** Never put two components in the same file.
+4. **Use `useState` and `useFetch` hooks** for local state and data fetching.
+5. **No over-complicated functions.** Always check with `/ponytail` (invoke the Skill tool,
+   `skill: "ponytail"`) — follow its verdict to know whether a function is good. Simplify until it
+   passes.
+6. **If anything is not 100% clear, use `/graphify`** (invoke the Skill tool, `skill: "graphify"`)
+   to get clarity from the codebase, and if it is still unclear **ask the user** before
+   implementing. Never guess.
+
 ### Sub-agent prompt template
 
 ```
@@ -203,6 +229,16 @@ Step 3 — Implement:
   Touch only the files listed under "Files to modify" and "Files to create".
   Do NOT touch files listed under "Must NOT touch".
   Do not create test files.
+
+  Follow these rules — non-negotiable:
+    - No file bigger than 300 lines of code. Split before crossing it.
+    - No component duplication — reuse an existing component before writing a new one.
+    - One component per file. Never two components in one file.
+    - Use useState and useFetch hooks for local state and data fetching.
+    - No over-complicated functions. Check each non-trivial function with /ponytail
+      (Skill tool, skill: "ponytail") and follow its verdict; simplify until it passes.
+    - If anything is not 100% clear, use /graphify (Skill tool, skill: "graphify") for clarity,
+      and if still unclear, STOP and ask the user. Never guess.
 
 Step 4 — Write a completion note:
   Save docs/TICKET-ID/N-done.md with:
