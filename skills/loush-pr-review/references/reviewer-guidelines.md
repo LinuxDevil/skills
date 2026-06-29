@@ -10,7 +10,7 @@ Reviews that catch real problems and respect the author's time:
 - **Security** — Vulnerabilities, input validation, auth checks?
 - **Maintainability** — Will someone understand this in 6 months?
 - **Performance** — Obvious bottlenecks or N+1 queries?
-- **Testing** — Are the important paths tested? When called from gsd-jira-ship, functional
+- **Testing** — Are the important paths tested? When called from loush-jira-implement, functional
   testing is handled downstream by loush-test-cases; in that context, absence of unit tests is
   💭 (informational), not 🟡 or 🔴.
 

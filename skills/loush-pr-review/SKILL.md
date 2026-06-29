@@ -20,10 +20,10 @@ You are setting up and delegating a PR code review to a specialist sub-agent. Yo
 
 ## Step 1 — Gather Context
 
-**Injected context path (called from gsd-jira-ship):** If the caller has already supplied a
+**Injected context path (called from loush-jira-implement):** If the caller has already supplied a
 Jira URL and Figma link (or explicit "none"), skip the human prompt and proceed with those values.
 Two things are NEVER auto-answerable even in injected mode:
-- **Figma OAuth** — the caller (gsd Phase 0) is responsible for completing OAuth before invoking
+- **Figma OAuth** — the caller (loush-jira-implement Phase 0) is responsible for completing OAuth before invoking
   this skill. Never attempt OAuth here in injected mode.
 - **Figma cache** — assume `.loush/figma/` may already exist. Reuse it if present (skip Step 4).
   Only build the cache if `.loush/figma/` is absent.

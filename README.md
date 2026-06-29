@@ -1,42 +1,126 @@
-# loush-skills
+# Loush
 
-Personal collection of Claude Code skills, rules, and workflow tooling I use day to day. Public so I can track and reuse it across machines — not a polished product.
+Personal collection of Claude Code agents, commands, and skills I use day to day. Public so I
+can track and reuse it across machines — not a polished product.
 
-## Skills
+It started as a handful of skills and grew into a small workflow system with three layers:
+
+- **Commands** (`commands/`) — the slash commands I actually type. They orchestrate a flow:
+  resolve the ticket, decompose it, spawn the worker agents in order, pass each its inputs, and
+  chain the stages.
+- **Agents** (`agents/`) — focused worker subagents, each in its own context window. Spawned by
+  the commands; never invoked directly.
+- **Skills** (`skills/`) — capabilities the agents call mid-task (codebase understanding,
+  minimality checks).
+
+Shared conventions that span the agents — `.loush/` lifecycle, A/B variant handling, git
+worktree isolation, the review→fix bridge, the final build gate, tester data isolation — live in
+[`loush-orchestrator-contract.md`](loush-orchestrator-contract.md). Every command and agent
+honours it.
+
+## Commands (what you run)
+
+| Command | What it does |
+|---------|--------------|
+| [`/loush-feature`](commands/loush-feature.md) | Full ticket-to-tested lifecycle. Resolve ticket → decompose → implement (parallel worktrees) → verify + build gate → Figma + code review → apply fixes → final gate → generate + run functional tests → report. Pauses for plan and test approval (`--auto` to skip). **Commits, never pushes.** |
+| [`/loush-jira-implement`](commands/loush-jira-implement.md) | Build half only: decompose → parallel implement → verify + build/lint gate. Stops on a green build on the feature branch. |
+| [`/loush-pr-review`](commands/loush-pr-review.md) | Senior-engineer review of the current branch against a Jira ticket (and optional Figma). Findings to `.loush/review.md` marked 🔴 / 🟡 / 💭, each tagged with a routing scope. **Nothing posted to GitHub/Jira/Figma.** |
+| [`/loush-test-cases`](commands/loush-test-cases.md) | Derives a functional test plan from the ticket + design vs. the actual implementation (gaps become their own cases), then drives the live app in a browser. Results under `.loush/test-cases/` with pass / partial / fail + screenshots. |
+| [`/loush-bug-fix`](commands/loush-bug-fix.md) | Reproduces a reported bug first, root-causes, fixes minimally (ponytail-gated), re-runs the repro to confirm. Local report only. |
+
+`/loush-feature` is the full pipeline. The other four are the individual stages, runnable on
+their own.
+
+## Agents (workers — spawned by the commands, not invoked directly)
+
+| Agent | Role |
+|-------|------|
+| [`loush-implementor`](agents/loush-implementor.md) | Implements one sub-ticket in its own git worktree; commits there. Parallel-safe. |
+| [`loush-verifier`](agents/loush-verifier.md) | Verifies sub-tickets against acceptance criteria, closes small gaps, runs the build gate. Also the coordinating pass for cross-file/global review findings and the final gate. |
+| [`loush-figma-analyst`](agents/loush-figma-analyst.md) | Caches annotated Figma design context under `.loush/figma/` for the reviewer and test generator. Read-only. |
+| [`loush-code-reviewer`](agents/loush-code-reviewer.md) | Writes the branch review to `.loush/review.md` with scope-tagged findings. |
+| [`loush-review-fixer`](agents/loush-review-fixer.md) | Applies single-file review findings within one sub-ticket's owned files; reports out-of-scope ones back. |
+| [`loush-test-generator`](agents/loush-test-generator.md) | Turns AC + design + implementation into an executable test plan (`Mutates`/`Variant` tagged). |
+| [`loush-tester`](agents/loush-tester.md) | Executes one test case in a real browser with an isolated data namespace; reports a verdict + screenshots. |
+| [`loush-bug-fixer`](agents/loush-bug-fixer.md) | Reproduce-first root-cause, minimal fix, browser re-validation. |
+
+## Skills (capabilities the agents call)
 
 | Skill | What it does |
 |-------|--------------|
-| [`loush-jira-implement`](loush-jira-implement/SKILL.md) | Jira ticket → implementation. Fetches the ticket, maps the codebase, splits into atomic sub-tickets, runs parallel implementation agents, then review + tests. Commits, never pushes. |
-| [`loush-pr-review`](loush-pr-review/SKILL.md) | Senior-engineer code review of the current branch against a Jira ticket (and optional Figma). Local markdown output only. |
-| [`loush-test-cases`](loush-test-cases/SKILL.md) | Derives and runs a functional test suite for the branch from a Jira ticket + Figma, drives the live app in a browser, reports pass/partial/fail with screenshots. |
-| [`loush-bug-fix`](loush-bug-fix/SKILL.md) | Reproduces a reported bug first, root-causes it, fixes minimally, validates the repro now passes. Writes a local report; commits/posts nothing. |
+| [`graphify`](skills/graphify/SKILL.md) | Codebase understanding — where types live, who calls what, where the analogous pattern is. Agents prefer it over grep. |
+| [`ponytail`](skills/ponytail/SKILL.md) | Minimality gate — does this code need to exist, is there a simpler stdlib/platform path, can it be smaller. |
 
-## How to run each skill
+If a skill is missing, the agents fall back to grep/glob and manual judgement and note that they
+ran degraded.
 
-`loush-jira-implement` already chains the other two — Phase 5 runs `/loush-pr-review` and Phase 6 runs `/loush-test-cases` on the same branch. Run it alone for the full ticket-to-ship pipeline, or run the others standalone.
+## How to run each command
+
+### `/loush-feature`
+- **Run:** `/loush-feature TRN-208` (Jira key, URL, or "implement the search ticket"). Add
+  `--auto` to skip the approval pauses.
+- **You'll be asked / it pauses for:** the ticket if you don't give one; Figma OAuth if the
+  ticket has a design link; the **decomposition approval** after planning; and the **test
+  verdict review** after the run. The dev server is started and stopped by the orchestrator —
+  you don't need to run it.
+- **Expect:** sub-tickets in `docs/TICKET-ID/N.md`, parallel implementation in isolated
+  worktrees, a verification + build/lint gate, a review pass with per-sub-ticket fixes, a
+  coordinated final gate, a functional test run, and `.loush/feature-report.md`. **Commits to
+  `feature/TICKET-ID`, never pushes** — you push and open the PR.
 
 ### `/loush-jira-implement`
-- **Run:** `/loush-jira-implement TRN-208` (or a Jira URL, or "implement the search ticket"). Prompts for the ticket if you don't give one.
-- **You'll be asked:** the dev URL (for Phase 6), Figma OAuth if a Figma link is on the ticket, the **Phase 2 decomposition approval**, and the **Phase 6 test-plan approval** + a "dev server running?" confirmation.
-- **Expect:** sub-tickets in `docs/TICKET-ID/N.md`, parallel implementation agents, a verification + build/lint gate, a review pass with per-sub-ticket fixes, a test run, and `docs/TICKET-ID/SUMMARY.md`. **Commits but never pushes** — you push and open the PR.
+- **Run:** `/loush-jira-implement TRN-208`. Prompts for the ticket if omitted.
+- **You'll be asked:** the **decomposition approval** after planning.
+- **Expect:** the build half of `/loush-feature` — sub-tickets, parallel implementation,
+  verification, and a green build/lint gate on the feature branch. Run `/loush-pr-review` and
+  `/loush-test-cases` after it, or just use `/loush-feature` for the whole chain.
 
 ### `/loush-pr-review`
-- **Run:** `/loush-pr-review` on the branch you want reviewed.
-- **You'll be asked:** a Jira ticket URL and an optional Figma link.
-- **Expect:** if Figma is given, screens are screenshotted and cached under `.loush/figma/`; a reviewer agent explores the code (graphify) and validates logic (ponytail). Output is local markdown at `.loush/review.md` — findings marked 🔴 / 🟡 / 💭. **Nothing posted to GitHub/Jira/Figma.**
+- **Run:** `/loush-pr-review` (with a ticket key) on the branch you want reviewed.
+- **You'll be asked:** a Jira ticket and an optional Figma link.
+- **Expect:** if Figma is given, screens are screenshotted and cached under `.loush/figma/`; the
+  reviewer explores the code (graphify) and checks minimality (ponytail). Output is
+  `.loush/review.md` — findings 🔴 / 🟡 / 💭 with file/line refs and a routing scope.
+  **Nothing posted to GitHub/Jira/Figma.**
 
 ### `/loush-test-cases`
-- **Run:** `/loush-test-cases` with the dev server running on the current branch.
-- **You'll be asked:** a Jira ticket URL, an optional Figma link, and the local dev URL. **A test-plan approval gate** before any tests run.
-- **Expect:** test cases derived from the ticket + design vs. the actual implementation (gaps become their own cases); one browser sub-agent per case drives the live app. Output is local markdown under `.loush/test-cases/` with pass / partial / fail + screenshots.
+- **Run:** `/loush-test-cases` on the current branch.
+- **You'll be asked:** a Jira ticket, an optional Figma link, and the local dev URL (the
+  orchestrator starts the server for you).
+- **Expect:** test cases derived from ticket + design vs. the real implementation (gaps become
+  their own cases); one browser sub-agent per case, mutating cases serialised. Output under
+  `.loush/test-cases/` with pass / partial / fail + screenshots.
 
 ### `/loush-bug-fix`
 - **Run:** `/loush-bug-fix` and hand over the bug (Jira bug URL, or screenshot/video + steps).
 - **You'll be asked:** the bug report, any visual evidence, and how to reproduce.
-- **Expect:** the bug is **reproduced first** to confirm the root cause, fixed minimally (gated by ponytail), then the original steps are re-run to confirm the fix. Output is a local report. **Commits/posts nothing.**
+- **Expect:** the bug is **reproduced first** to confirm the root cause, fixed minimally
+  (ponytail-gated), then the original steps are re-run to confirm. Output is a local report.
 
-## Usage
+## A/B / multi-variant tickets
 
-These are [Claude Code skills](https://docs.claude.com/en/docs/claude-code). Drop a skill folder into `~/.claude/skills/` (or symlink it) and invoke with its slash command, e.g. `/loush-pr-review`.
+Give an experiment ticket a `## Variants` section (base component, variant list, the assignment
+hook, the exposure event). The orchestrator turns it into `VARIANT_CONTEXT`, which tells every
+agent the variants are intentional duplication — so they get built, reviewed, and tested as
+separate variants instead of being merged away by the no-duplication / minimality checks.
 
-Each folder is a self-contained skill: a `SKILL.md` plus any `references/`.
+## Install & usage
+
+These are [Claude Code agents, commands, and skills](https://docs.claude.com/en/docs/claude-code).
+Drop the folders into `~/.claude/` (user-level, every project) or a repo's `.claude/`
+(project-level), or symlink them:
+
+```
+~/.claude/agents/      ← agents/*.md
+~/.claude/commands/    ← commands/*.md      (or migrate to ~/.claude/skills/<name>/SKILL.md)
+~/.claude/skills/      ← skills/*/SKILL.md  (graphify, ponytail)
+~/.claude/loush-orchestrator-contract.md
+```
+
+Agents, commands, and skills are loaded at session start — if you edit a file on disk, restart
+the session (or use `/agents`) to pick it up. Invoke a command with its slash name, e.g.
+`/loush-feature`.
+
+**Dependencies:** Figma MCP (design tickets), Chrome or Playwright MCP (tester + bug-fixer), and
+optionally a Jira MCP/CLI (otherwise the orchestrator asks you to paste the ticket). If your
+build commands aren't `npm run typecheck` / `npm run lint`, set them in `CLAUDE.md`.
